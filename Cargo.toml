@@ -1,0 +1,63 @@
+[workspace]
+members = ["."]
+
+[workspace.package]
+edition = "2024"
+license = "CC0-1.0"
+publish = false
+repository = "https://github.com/Musanif-E-Rekhta/merk-seed"
+version = "0.1.0"
+
+[workspace.dependencies]
+anyhow = { version = "1" }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "=4.5.37", features = ["derive", "env"] }
+dotenvy = { version = "0.15" }
+envy = { version = "0.4" }
+merk-auth = { path = "../merk-auth" }
+merk-migrations = { path = "../merk-migrations" }
+merk-totp = { path = "../merk-totp" }
+rust-embed = { version = "8.5" }
+serde = { version = "1", features = ["derive"] }
+surrealdb = { version = "3", features = ["http", "kv-mem", "protocol-http", "protocol-ws", "rustls"] }
+thiserror = { version = "2" }
+tokio = { version = "1", features = ["full"] }
+tracing = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[package]
+edition.workspace = true
+license.workspace = true
+name = "merk-seed"
+publish.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+dotenvy.workspace = true
+envy.workspace = true
+merk-auth.workspace = true
+merk-migrations.workspace = true
+merk-totp.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+surrealdb.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dependencies.clap]
+workspace = true
+optional = true
+
+[features]
+default = ["cli"]
+cli = ["dep:clap"]
+
+[[bin]]
+name = "merk-seed"
+path = "src/bin/merk-seed.rs"
+required-features = ["cli"]
