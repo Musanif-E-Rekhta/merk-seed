@@ -150,7 +150,7 @@ pub async fn seed(db: &Surreal<Any>, config: &SeedConfig) -> Result<(), SeedErro
         // 0009 so we just RELATE assigned_role here.
         if let Some(role) = p.role {
             db.query(
-                "RELATE type::record('user', $u)->assigned_role->type::record('role', $r);",
+                "RELATE (type::record('user', $u))->assigned_role->(type::record('role', $r));",
             )
             .bind(("u", p.id.to_string()))
             .bind(("r", role.to_string()))
