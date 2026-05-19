@@ -12,9 +12,9 @@ use surrealdb::Surreal;
 pub struct SeedConfig {
     #[serde(default = "default_db_url")]
     pub surrealdb_url: String,
-    #[serde(default)]
+    #[serde(default = "default_db_user")]
     pub surrealdb_user: String,
-    #[serde(default)]
+    #[serde(default = "default_db_pass")]
     pub surrealdb_pass: String,
     #[serde(default = "default_db_ns")]
     pub surrealdb_ns: String,
@@ -29,6 +29,12 @@ pub struct SeedConfig {
 
 fn default_db_url() -> String {
     "ws://127.0.0.1:8000".into()
+}
+fn default_db_user() -> String {
+    "root".into()
+}
+fn default_db_pass() -> String {
+    "root".into()
 }
 fn default_db_ns() -> String {
     "merk".into()

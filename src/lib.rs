@@ -2,16 +2,19 @@
 //!
 //! Runs `merk-migrations` to head, then seeds 7 personas (Argon2id-hashed
 //! passwords + AES-GCM-encrypted TOTP secrets via `merk-auth`/`merk-totp`),
-//! then applies static `content.surql` and `pipeline.surql` fixtures.
+//! then applies the static `content.surql` fixture (the merged content +
+//! pipeline seed — previously split into two files that duplicated each
+//! other and silently fought over the same record IDs).
 //!
 //! Library API: call [`run`] with a [`SeedConfig`] you've built however
 //! you like. The `merk-seed` binary parses one from the environment;
 //! callers in tests can construct it directly.
 //!
-//! Refuses to wipe in non-`local` environments unless `MERK_ENV=local`,
-//! protecting prod from accidental `--reset`.
+//! Refuses to wipe unless `MERK_ENV=development`, protecting prod from
+//! accidental `--reset`.
 
 pub mod config;
+mod bootstrap;
 mod personas;
 
 use rust_embed::RustEmbed;
@@ -25,7 +28,7 @@ struct SeedFiles;
 
 #[derive(Debug, Error)]
 pub enum SeedError {
-    #[error("refusing to --reset with MERK_ENV={env}; only `local` may reset")]
+    #[error("refusing to --reset with MERK_ENV={env}; only `development` may reset")]
     ResetNotAllowed { env: String },
     #[error("surrealdb: {0}")]
     Surreal(#[from] surrealdb::Error),
@@ -43,8 +46,8 @@ pub enum SeedError {
 
 /// Run the full seed: connect → migrate → personas → content → pipeline.
 pub async fn run(config: SeedConfig, reset: bool) -> Result<(), SeedError> {
-    let env = std::env::var("MERK_ENV").unwrap_or_else(|_| "local".into());
-    if reset && env != "local" {
+    let env = std::env::var("MERK_ENV").unwrap_or_else(|_| "development".into());
+    if reset && env != "development" {
         return Err(SeedError::ResetNotAllowed { env });
     }
 
@@ -52,27 +55,38 @@ pub async fn run(config: SeedConfig, reset: bool) -> Result<(), SeedError> {
     let db = config.connect().await?;
 
     if reset {
-        tracing::warn!("--reset: wiping data tables");
-        for table in WIPE_TABLES {
-            let _ = db.query(format!("REMOVE TABLE IF EXISTS {table};")).await;
-        }
+        tracing::warn!("--reset: dropping every table and re-applying migrations");
+        // Migrator::fresh drops every table, clears _migrations, and re-runs
+        // every up file. This is stricter than the old "REMOVE TABLE per
+        // name in WIPE_TABLES" loop, which couldn't recreate the schema
+        // afterwards because Migrator::up only applies migrations whose
+        // _migrations row is missing.
+        merk_migrations::Migrator::fresh(&db).await?;
+    } else {
+        tracing::info!("running migrations to head");
+        merk_migrations::Migrator::up(&db, None).await?;
     }
 
-    tracing::info!("running migrations to head");
-    merk_migrations::Migrator::up(&db, None).await?;
+    // Reference data (roles, permissions, AI catalog, org_setting:singleton)
+    // used to live inside migrations 0002/0009/0015; now it lives here so
+    // schema migrations are pure DDL.
+    bootstrap::run(&db).await?;
 
     personas::seed(&db, &config).await?;
 
-    for name in ["content.surql", "pipeline.surql"] {
-        match SeedFiles::get(name) {
-            Some(file) => {
-                let sql = std::str::from_utf8(file.data.as_ref())
-                    .map_err(|_| SeedError::SeedFileNotUtf8(name.to_string()))?;
-                tracing::info!(seed = name, "applying");
-                db.query(sql).await?;
-            }
-            None => tracing::warn!(seed = name, "missing — skipping"),
+    let name = "content.surql";
+    match SeedFiles::get(name) {
+        Some(file) => {
+            let sql = std::str::from_utf8(file.data.as_ref())
+                .map_err(|_| SeedError::SeedFileNotUtf8(name.to_string()))?;
+            tracing::info!(seed = name, "applying");
+            // .check() surfaces per-statement errors that would otherwise
+            // be hidden inside the Response — the old code swallowed them
+            // and that's how schema mismatches (chapter.n vs .number, the
+            // 'anthropic' ai_provider, etc.) were able to live for so long.
+            db.query(sql).await?.check()?;
         }
+        None => tracing::warn!(seed = name, "missing — skipping"),
     }
 
     println!();
@@ -87,37 +101,3 @@ pub async fn run(config: SeedConfig, reset: bool) -> Result<(), SeedError> {
     Ok(())
 }
 
-const WIPE_TABLES: &[&str] = &[
-    "reading_session",
-    "bookmark",
-    "highlight",
-    "comment",
-    "comment_vote",
-    "book_review",
-    "book_review_vote",
-    "chapter_review",
-    "chapter_review_vote",
-    "review_flag",
-    "word_translation",
-    "translation_vote",
-    "collection_book",
-    "collection",
-    "follows",
-    "assigned_role",
-    "profile",
-    "user",
-    "chapter",
-    "book",
-    "author",
-    "publisher",
-    "category",
-    "tag",
-    "ingestion_job",
-    "uploaded_asset",
-    "pipeline_step",
-    "job_log_entry",
-    "chapter_draft",
-    "pdf_page",
-    "cover_variant",
-    "ai_model",
-];

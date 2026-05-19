@@ -14,7 +14,7 @@ let config = SeedConfig::from_env()?;
 run(config, /* reset = */ true).await?;
 ```
 
-Refuses to wipe unless `MERK_ENV=local`.
+Refuses to wipe unless `MERK_ENV=development`.
 
 ## Personas (all passwords: `Password!23`)
 
